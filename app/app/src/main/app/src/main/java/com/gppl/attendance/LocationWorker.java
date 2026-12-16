@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit;
 
 public class LocationWorker extends Worker {
 
-    public static final String SCRIPT_URL = "Phttps://docs.google.com/spreadsheets/d/1LlU9mgVybKHtGBQQ6sleaAf28G2ntvzZA7DM4oyljqs/edit?gid=442698116#gid=442698116ASTE_YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE";
+    public static final String SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwZW1uMb-E5HB2xScSAyJb5ZcVN5Q2_MmjnKBEuCh8FsvhXsZuUcfMmgxYIgsj-hJs/exec";
 
     public LocationWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
