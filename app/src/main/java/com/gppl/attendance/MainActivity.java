@@ -1,12 +1,13 @@
-
 package com.gppl.attendance;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.location.Location;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,6 +18,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -25,14 +27,24 @@ import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
+import androidx.work.Worker;
+import androidx.work.WorkerParameters;
 import com.google.android.gms.location.FusedLocationProviderClient;
 import com.google.android.gms.location.LocationServices;
 import com.google.android.gms.location.Priority;
+import com.google.android.gms.tasks.Tasks;
 import org.json.JSONObject;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Scanner;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends AppCompatActivity {
+
+    public static final String SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxhvKGb-Dccj0-wbjT8rWYvfJ9wl2t26H-pYe8sqcJkfnmR0_A0xEHvJL7ogP6xuzVZ/exec";
 
     private EditText nameInput;
     private TextView statusText;
@@ -179,7 +191,7 @@ public class MainActivity extends AppCompatActivity {
             .addOnSuccessListener(loc -> new Thread(() -> {
                 double lat = loc != null ? loc.getLatitude() : 0.0;
                 double lng = loc != null ? loc.getLongitude() : 0.0;
-                String resp = LocationWorker.sendPayload(
+                String resp = sendPayload(
                     name, action, deviceId, Build.MANUFACTURER + " " + Build.MODEL, lat, lng
                 );
                 runOnUiThread(() -> {
@@ -191,5 +203,77 @@ public class MainActivity extends AppCompatActivity {
                     }
                 });
             }).start());
+    }
+
+    public static String sendPayload(String name, String action, String deviceId, String deviceInfo, double lat, double lng) {
+        try {
+            JSONObject json = new JSONObject();
+            json.put("name", name);
+            json.put("action", action);
+            json.put("deviceId", deviceId);
+            json.put("deviceInfo", deviceInfo);
+            json.put("lat", lat);
+            json.put("lng", lng);
+
+            URL url = new URL(SCRIPT_URL);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(15000);
+
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(json.toString().getBytes(StandardCharsets.UTF_8));
+            }
+
+            int code = conn.getResponseCode();
+            Scanner s = new Scanner(
+                code >= 400 ? conn.getErrorStream() : conn.getInputStream()
+            ).useDelimiter("\\A");
+            return s.hasNext() ? s.next() : "{\"status\":\"error\",\"message\":\"Empty response\"}";
+        } catch (Exception e) {
+            return "{\"status\":\"error\",\"message\":\"Network error: " + e.getMessage() + "\"}";
+        }
+    }
+
+    public static class LocationWorker extends Worker {
+        public LocationWorker(@NonNull Context context, @NonNull WorkerParameters params) {
+            super(context, params);
+        }
+
+        @NonNull
+        @Override
+        public Result doWork() {
+            Context ctx = getApplicationContext();
+            SharedPreferences prefs = ctx.getSharedPreferences("GPPLPrefs", Context.MODE_PRIVATE);
+            String empName = prefs.getString("empName", "");
+            String devId = prefs.getString("deviceId", "");
+
+            if (empName.isEmpty() || devId.isEmpty()) {
+                return Result.success();
+            }
+
+            double lat = 0.0;
+            double lng = 0.0;
+
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                try {
+                    FusedLocationProviderClient client = LocationServices.getFusedLocationProviderClient(ctx);
+                    Location loc = Tasks.await(client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null), 15, TimeUnit.SECONDS);
+                    if (loc == null) {
+                        loc = Tasks.await(client.getLastLocation(), 5, TimeUnit.SECONDS);
+                    }
+                    if (loc != null) {
+                        lat = loc.getLatitude();
+                        lng = loc.getLongitude();
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            sendPayload(empName, "AUTO_PING", devId, Build.MANUFACTURER + " " + Build.MODEL, lat, lng);
+            return Result.success();
+        }
     }
 }
